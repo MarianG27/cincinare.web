@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="utf-8" />
+<title>Cincinare Calculator (JS)</title>
+<style>
+body{font-family:Arial,Helvetica,sans-serif; max-width:900px;margin:20px;}
+label{display:inline-block;width:160px}
+input[type=text], input[type=number], select { width:200px; padding:4px; }
+.row{margin:8px 0}
+button{padding:8px 14px; font-size:14px}
+table{border-collapse:collapse; width:100%; margin-top:12px}
+th,td{border:1px solid #ccc; padding:8px; text-align:left}
+th{background:#f0f0f0}
+.error{color:#a00; margin-top:8px}
+</style>
+</head>
+<body>
+  <h2>Cincinare Calculator — versiune web (JS)</h2>
+
+  <p>Completeaza datele cu tastatura (format zz ll aaaa) sau cu calendarul. Opțiunea pauza: 1 = sfarsitul cincinarului; 2 = inceputul urmatorului cincinar.</p>
+
+  <div class="row">
+    <label>Data start:</label>
+    <input type="text" id="startText" placeholder="ex: 1 1 2004"> 
+    <input type="date" id="startDate">
+  </div>
+
+  <div class="row">
+    <label>Data finala:</label>
+    <input type="text" id="endText" placeholder="ex: 31 12 2100">
+    <input type="date" id="endDate">
+  </div>
+
+  <div class="row">
+    <label>Numar cincinare (1-10):</label>
+    <input type="number" id="num" min="1" max="10" value="5">
+  </div>
+
+  <div class="row">
+    <label>Pauza start:</label>
+    <input type="text" id="breakStartText" placeholder="ex: 16 1 2017">
+    <input type="date" id="breakStartDate">
+  </div>
+
+  <div class="row">
+    <label>Pauza end:</label>
+    <input type="text" id="breakEndText" placeholder="ex: 31 8 2018">
+    <input type="date" id="breakEndDate">
+  </div>
+
+  <div class="row">
+    <label>Optiune pauza:</label>
+    <select id="opt">
+      <option value="1">1 — pauza la sfarsitul cincinarului</option>
+      <option value="2">2 — pauza la inceputul urmatorului cincinar</option>
+    </select>
+  </div>
+
+  <div class="row">
+    <button id="runBtn">Run</button>
+    <button id="clearBtn" style="margin-left:8px">Clear rezultat</button>
+  </div>
+
+  <div id="err" class="error" role="status" aria-live="polite"></div>
+
+  <table id="outTable" style="display:none">
+    <thead>
+      <tr><th>#</th><th>Start cincinar</th><th>Sfarsit cincinar</th><th>Note</th></tr>
+    </thead>
+    <tbody id="outBody"></tbody>
+  </table>
+
+<script>
+function isValidDateObj(d) { return d instanceof Date && !isNaN(d.getTime()); }
+
+function parseTextOrDate(txtElem, dateElem) {
+  const txt = txtElem.value.trim();
+  if(txt) {
+    const parts = txt.split(/\s+/);
+    if(parts.length !== 3) return null;
+    const d = parseInt(parts[0],10), m = parseInt(parts[1],10)-1, y = parseInt(parts[2],10);
+    const date = new Date(y, m, d);
+    return isValidDateObj(date) ? date : null;
+  }
+  if(dateElem && dateElem.value) {
+    const dd = new Date(dateElem.value);
+    return isValidDateObj(dd) ? dd : null;
+  }
+  return null;
+}
+
+function formatYMD(d) {
+  return d.getFullYear() + '-' +
+         String(d.getMonth()+1).padStart(2,'0') + '-' +
+         String(d.getDate()).padStart(2,'0');
+}
+
+function addYearsClamped(date, years) {
+  const y = date.getFullYear() + years;
+  const m = date.getMonth();
+  const d = date.getDate();
+  let nd = new Date(y, m, d);
+  if(nd.getMonth() !== m) {
+    nd = new Date(y, m+1, 0);
+  }
+  return nd;
+}
+
+function daysBetween(a,b) {
+  const ms = b.getTime() - a.getTime();
+  return Math.round(ms / (1000*60*60*24));
+}
+
+function overlapDays(aStart, aEnd, bStart, bEnd) {
+  const s = aStart.getTime() > bStart.getTime() ? aStart : bStart;
+  const e = aEnd.getTime() < bEnd.getTime() ? aEnd : bEnd;
+  if(e.getTime() <= s.getTime()) return 0;
+  return daysBetween(s,e);
+}
+
+document.getElementById('runBtn').addEventListener('click', function(){
+  document.getElementById('err').textContent = "";
+  const start = parseTextOrDate(document.getElementById('startText'), document.getElementById('startDate'));
+  const end   = parseTextOrDate(document.getElementById('endText'), document.getElementById('endDate'));
+  const breakS = parseTextOrDate(document.getElementById('breakStartText'), document.getElementById('breakStartDate'));
+  const breakE = parseTextOrDate(document.getElementById('breakEndText'), document.getElementById('breakEndDate'));
+  const opt = parseInt(document.getElementById('opt').value,10);
+  let num = parseInt(document.getElementById('num').value,10);
+  if(isNaN(num) || num < 1 || num > 10) num = 5;
+
+  if(!start || !end || !breakS || !breakE) {
+    document.getElementById('err').textContent = "Verificați toate datele! Format: zz ll aaaa sau calendar.";
+    return;
+  }
+  if(breakE.getTime() < breakS.getTime()) {
+    document.getElementById('err').textContent = "Data de sfarsit a pauzei trebuie dupa start.";
+    return;
+  }
+  if(end.getTime() < start.getTime()) {
+    document.getElementById('err').textContent = "Data finala trebuie dupa start.";
+    return;
+  }
+
+  let cur = new Date(start.getTime());
+  const tbody = document.getElementById('outBody');
+  tbody.innerHTML = "";
+  let count = 0;
+
+  while(count < num && cur.getTime() < end.getTime()) {
+    count++;
+    let nominalNext = addYearsClamped(cur, 5);
+    if(nominalNext.getTime() > end.getTime()) nominalNext = new Date(end.getTime());
+
+    const ov = overlapDays(cur, nominalNext, breakS, breakE);
+    let adjustedEnd = new Date(nominalNext.getTime());
+
+    if(ov > 0) {
+      if(opt === 1) {
+        adjustedEnd.setDate(adjustedEnd.getDate() + ov);
+        if(adjustedEnd.getTime() > end.getTime()) adjustedEnd = new Date(end.getTime());
+      }
+    }
+
+    const tr = document.createElement('tr');
+    const tdIdx = document.createElement('td'); tdIdx.textContent = count;
+    const tdStart = document.createElement('td'); tdStart.textContent = formatYMD(cur);
+    const tdEnd = document.createElement('td'); tdEnd.textContent = formatYMD(adjustedEnd);
+    const tdNote = document.createElement('td');
+    tdNote.textContent = ov > 0 ? (opt===1 ? "pauza: " + ov + " zile adaugate la sfarsit" : "pauza: " + ov + " zile - vor fi adaugate la inceputul urmatorului") : "";
+    tr.appendChild(tdIdx); tr.appendChild(tdStart); tr.appendChild(tdEnd); tr.appendChild(tdNote);
+    tbody.appendChild(tr);
+
+    cur = new Date(adjustedEnd.getTime());
+    if(ov > 0 && opt === 2) {
+      cur.setDate(cur.getDate() + ov);
+      if(cur.getTime() > end.getTime()) cur = new Date(end.getTime());
+    }
+    if(cur.getTime() === adjustedEnd.getTime() && count < num) {
+      cur.setDate(cur.getDate() + 1);
+    }
+  }
+  document.getElementById('outTable').style.display = (tbody.children.length ? 'table' : 'none');
+});
+
+document.getElementById('clearBtn').addEventListener('click', function(){
+  document.getElementById('outBody').innerHTML = "";
+  document.getElementById('outTable').style.display = 'none';
+  document.getElementById('err').textContent = "";
+});
+</script>
+</body>
